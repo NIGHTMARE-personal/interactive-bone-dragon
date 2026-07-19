@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dominant 3D Bone Dragon</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background-color: #0b1016; cursor: crosshair; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <canvas id="dragonCanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('dragonCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let mouse = { x: canvas.width / 2, y: canvas.height / 2 };
+        let dragonState = 'following';
+        let lastMouseMove = Date.now();
+        const AFK_THRESHOLD = 8000;
+        let wanderTarget = { x: canvas.width / 2, y: canvas.height / 2 };
+        let wanderAngle = 0;
+
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.x; mouse.y = e.y;
+            lastMouseMove = Date.now();
+            if (dragonState !== 'following') dragonState = 'following';
+        });
+        window.addEventListener('mousedown', e => {
+            if (dragonState !== 'following') {
+                dragonState = 'following';
+                mouse.x = e.x; mouse.y = e.y;
+                lastMouseMove = Date.now();
+            }
+        });
+
+        class BoneDragon {
+            constructor() {
+                this.segments = [];
+                this.numSegments = 48;
+                this.segmentLength = 9;
+                this.currentSpeed = 0;
+                for (let i = 0; i < this.numSegments; i++) {
+                    this.segments.push({ x: canvas.width / 2, y: canvas.height / 2 });
+                }
+            }
+
+            update() {
+                let targetX, targetY;
+                let now = Date.now();
+
+                if (dragonState === 'following' && (now - lastMouseMove > AFK_THRESHOLD)) {
+                    dragonState = Math.random() > 0.5 ? 'wrapping' : 'wandering';
+                }
+
+                if (dragonState === 'following') {
+                    targetX = mouse.x; targetY = mouse.y;
+                } else if (dragonState === 'wrapping') {
+                    let t = now / 400;
+                    targetX = mouse.x + Math.cos(t) * 110;
+                    targetY = mouse.y + Math.sin(t) * 110;
+                } else {
+                    wanderAngle += (Math.random() - 0.5) * 0.15;
+                    wanderTarget.x += Math.cos(wanderAngle) * 5;
+                    wanderTarget.y += Math.sin(wanderAngle) * 5;
+                    if (wanderTarget.x < 150) wanderTarget.x += 3;
+                    if (wanderTarget.x > canvas.width - 150) wanderTarget.x -= 3;
+                    if (wanderTarget.y < 150) wanderTarget.y += 3;
+                    if (wanderTarget.y > canvas.height - 150) wanderTarget.y -= 3;
+                    targetX = wanderTarget.x; targetY = wanderTarget.y;
+                }
+
+                let dx = targetX - this.segments[0].x;
+                let dy = targetY - this.segments[0].y;
+                this.currentSpeed = Math.sqrt(dx * dx + dy * dy);
+                this.segments[0].x += dx * 0.25;
+                this.segments[0].y += dy * 0.25;
+
+                for (let i = 1; i < this.numSegments; i++) {
+                    let prev = this.segments[i - 1], cur = this.segments[i];
+                    let sdx = prev.x - cur.x, sdy = prev.y - cur.y;
+                    let d = Math.sqrt(sdx * sdx + sdy * sdy);
+                    if (d > this.segmentLength) {
+                        cur.x = prev.x - (sdx / d) * this.segmentLength;
+                        cur.y = prev.y - (sdy / d) * this.segmentLength;
+                    }
+                }
+            }
+
+            angle(i) {
+                let p = this.segments[Math.max(0, i - 1)];
+                let n = this.segments[Math.min(this.numSegments - 1, i + 1)];
+                return Math.atan2(p.y - n.y, p.x - n.x);
+            }
+
+            draw() {
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                let dragAngle = Math.min(this.currentSpeed * 0.013, Math.PI / 2.5);
+
+                this.drawWings();
+                this.drawTailEnd();
+                this.drawLimbs(dragAngle);
+                this.drawSpine();
+                this.drawPelvis();
+                this.drawSkull();
+            }
+
+            // --- TAIL ---
+            drawTailEnd() {
+                for (let i = Math.floor(this.numSegments * 0.65); i < this.numSegments - 2; i += 2) {
+                    let pos = this.segments[i];
+                    let a = this.angle(i);
+                    let t = (i - this.numSegments * 0.65) / (this.numSegments * 0.35);
+                    let len = 10 * (1 - t);
+
+                    ctx.save();
+                    ctx.translate(pos.x, pos.y);
+                    ctx.rotate(a);
+                    for (let s of [1, -1]) {
+                        ctx.beginPath();
+                        ctx.moveTo(2, 0);
+                        ctx.lineTo(-len * 0.6, s * len);
+                        ctx.lineTo(-len * 0.2, s * 1.5);
+                        ctx.closePath();
+                        let g = ctx.createLinearGradient(0, 0, -len * 0.6, s * len);
+                        g.addColorStop(0, '#d0c8c0');
+                        g.addColorStop(1, '#f0ece5');
+                        ctx.fillStyle = g;
+                        ctx.fill();
+                        ctx.strokeStyle = '#666';
+                        ctx.lineWidth = 0.4;
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                // Tail blade tip
+                let last = this.segments[this.numSegments - 1];
+                let prev = this.segments[this.numSegments - 3];
+                let ta = Math.atan2(last.y - prev.y, last.x - prev.x);
+                ctx.save();
+                ctx.translate(last.x, last.y);
+                ctx.rotate(ta);
+                ctx.beginPath();
+                ctx.moveTo(12, 0);
+                ctx.lineTo(-4, -5);
+                ctx.lineTo(-2, 0);
+                ctx.lineTo(-4, 5);
+                ctx.closePath();
+                ctx.fillStyle = '#e0ddd5';
+                ctx.fill();
+                ctx.strokeStyle = '#777';
+                ctx.lineWidth = 0.5;
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // --- LIMBS ---
+            drawLimbs(dragAngle) {
+                const drawLimb = (segIdx, sz, isLeft, isArm) => {
+                    let pos = this.segments[segIdx];
+                    let a = this.angle(segIdx);
+                    let side = isLeft ? 1 : -1;
+
+                    ctx.save();
+                    ctx.translate(pos.x, pos.y);
+                    ctx.rotate(a);
+                    ctx.rotate((isLeft ? dragAngle : -dragAngle) * 0.4);
+
+                    const bone = (x1, y1, x2, y2, thick) => {
+                        ctx.lineWidth = thick + 1;
+                        ctx.strokeStyle = '#2a2520';
+                        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                        ctx.lineWidth = thick * 0.7;
+                        ctx.strokeStyle = '#908880';
+                        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                        ctx.lineWidth = thick * 0.3;
+                        ctx.strokeStyle = '#e0dcd5';
+                        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                        ctx.fillStyle = '#ccc5bb';
+                        ctx.strokeStyle = '#665';
+                        ctx.lineWidth = 0.5;
+                        ctx.beginPath(); ctx.arc(x1, y1, thick * 0.75, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                        ctx.beginPath(); ctx.arc(x2, y2, thick * 0.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                    };
+
+                    let ex = -14 * sz, ey = 28 * side * sz;
+                    let wx = isArm ? (ex + 12 * sz) : (ex - 18 * sz);
+                    let wy = ey + 24 * side * sz;
+
+                    bone(0, 0, ex, ey, 6 * sz);
+                    bone(ex, ey, wx, wy, 4.5 * sz);
+
+                    const claw = (bx, by, rot) => {
+                        ctx.save();
+                        ctx.translate(bx, by);
+                        ctx.rotate(rot);
+                        let len = 16 * sz;
+                        ctx.beginPath();
+                        ctx.moveTo(0, -2 * sz);
+                        ctx.quadraticCurveTo(len * 0.6, -1.8 * sz, len, 0);
+                        ctx.quadraticCurveTo(len * 0.6, 1.8 * sz, 0, 2 * sz);
+                        ctx.closePath();
+                        let g = ctx.createLinearGradient(0, -2 * sz, 0, 2 * sz);
+                        g.addColorStop(0, '#f0ece5');
+                        g.addColorStop(0.4, '#d5d0c8');
+                        g.addColorStop(1, '#a09888');
+                        ctx.fillStyle = g;
+                        ctx.fill();
+                        ctx.strokeStyle = '#555';
+                        ctx.lineWidth = 0.5;
+                        ctx.stroke();
+                        ctx.restore();
+                    };
+
+                    claw(wx, wy, side * 0.7);
+                    claw(wx, wy, side * 1.4);
+                    claw(wx, wy, side * 2.1);
+
+                    ctx.restore();
+                };
+
+                drawLimb(7, 1.1, true, true);
+                drawLimb(7, 1.1, false, true);
+                drawLimb(24, 1.3, true, false);
+                drawLimb(24, 1.3, false, false);
+            }
+
+            // --- PELVIS BONES (at hip region, segments ~22-26) ---
+            drawPelvis() {
+                let hipIdx = 23;
+                let pos = this.segments[hipIdx];
+                let a = this.angle(hipIdx);
+
+                ctx.save();
+                ctx.translate(pos.x, pos.y);
+                ctx.rotate(a);
+
+                // Pelvic bone — two curved ilium bones sweeping outward
+                for (let side of [1, -1]) {
+                    // Ilium (large curved pelvic plate)
+                    ctx.beginPath();
+                    ctx.moveTo(8, 0);
+                    ctx.quadraticCurveTo(5, side * 14, -8, side * 22);
+                    ctx.quadraticCurveTo(-18, side * 20, -20, side * 12);
+                    ctx.quadraticCurveTo(-16, side * 5, -10, 0);
+                    ctx.closePath();
+
+                    let pg = ctx.createLinearGradient(0, 0, -10, side * 22);
+                    pg.addColorStop(0, '#d8d2c8');
+                    pg.addColorStop(0.5, '#c8c0b5');
+                    pg.addColorStop(1, '#b0a898');
+                    ctx.fillStyle = pg;
+                    ctx.fill();
+                    ctx.strokeStyle = '#555';
+                    ctx.lineWidth = 0.7;
+                    ctx.stroke();
+
+                    // Ischium (lower hip bone — smaller piece)
+                    ctx.beginPath();
+                    ctx.moveTo(-8, side * 22);
+                    ctx.quadraticCurveTo(-14, side * 28, -22, side * 24);
+                    ctx.quadraticCurveTo(-24, side * 18, -20, side * 12);
+                    ctx.closePath();
+                    ctx.fillStyle = '#c0b8ae';
+                    ctx.fill();
+                    ctx.strokeStyle = '#666';
+                    ctx.lineWidth = 0.5;
+                    ctx.stroke();
+
+                    // Hip socket (acetabulum) — dark circle
+                    ctx.fillStyle = '#333';
+                    ctx.beginPath();
+                    ctx.arc(-10, side * 18, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#888';
+                    ctx.lineWidth = 0.8;
+                    ctx.stroke();
+
+                    // Pubic bone — thin bar connecting to center
+                    ctx.lineWidth = 2.5;
+                    ctx.strokeStyle = '#444';
+                    ctx.beginPath();
+                    ctx.moveTo(-20, side * 12);
+                    ctx.quadraticCurveTo(-22, side * 4, -18, 0);
+                    ctx.stroke();
+                    ctx.lineWidth = 1.2;
+                    ctx.strokeStyle = '#aaa';
+                    ctx.beginPath();
+                    ctx.moveTo(-20, side * 12);
+                    ctx.quadraticCurveTo(-22, side * 4, -18, 0);
+                    ctx.stroke();
+                }
+
+                // Sacrum (fused bone at spine center connecting both halves)
+                ctx.beginPath();
+                ctx.moveTo(10, 0);
+                ctx.lineTo(-10, -4);
+                ctx.lineTo(-14, 0);
+                ctx.lineTo(-10, 4);
+                ctx.closePath();
+                let sacG = ctx.createLinearGradient(-14, -4, 10, 4);
+                sacG.addColorStop(0, '#b8b0a5');
+                sacG.addColorStop(1, '#ddd5cc');
+                ctx.fillStyle = sacG;
+                ctx.fill();
+                ctx.strokeStyle = '#666';
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            // --- SPINE, DORSAL SPINES, RIBS ---
+            drawSpine() {
+                for (let i = 1; i < this.numSegments - 1; i++) {
+                    let pos = this.segments[i];
+                    let a = this.angle(i);
+                    let t = i / this.numSegments;
+                    let scale = Math.sin(t * Math.PI);
+                    if (t > 0.6) scale = (1 - t) / 0.4;
+
+                    ctx.save();
+                    ctx.translate(pos.x, pos.y);
+                    ctx.rotate(a);
+
+                    let vL = 11 + scale * 7;
+                    let vW = 7 + scale * 5;
+
+                    ctx.beginPath();
+                    ctx.moveTo(vL, 0);
+                    ctx.lineTo(-vL / 2, vW);
+                    ctx.lineTo(-vL / 3, 0);
+                    ctx.lineTo(-vL / 2, -vW);
+                    ctx.closePath();
+
+                    let vg = ctx.createLinearGradient(0, -vW, 0, vW);
+                    vg.addColorStop(0, '#f0ece5');
+                    vg.addColorStop(0.35, '#ddd8d0');
+                    vg.addColorStop(0.65, '#c0b8b0');
+                    vg.addColorStop(1, '#a09888');
+                    ctx.fillStyle = vg;
+                    ctx.fill();
+                    ctx.strokeStyle = '#555';
+                    ctx.lineWidth = 0.7;
+                    ctx.stroke();
+
+                    // Dorsal spines
+                    if (i > 2 && i < this.numSegments - 6) {
+                        let sH = 6 + scale * 10;
+                        ctx.beginPath();
+                        ctx.moveTo(-2, 0);
+                        ctx.lineTo(1, -sH);
+                        ctx.lineTo(4, 0);
+                        ctx.closePath();
+                        let sg = ctx.createLinearGradient(0, 0, 0, -sH);
+                        sg.addColorStop(0, '#c8c0b8');
+                        sg.addColorStop(1, '#e8e4e0');
+                        ctx.fillStyle = sg;
+                        ctx.fill();
+                        ctx.strokeStyle = '#888';
+                        ctx.lineWidth = 0.3;
+                        ctx.stroke();
+                    }
+
+                    // Ribs (torso)
+                    if (i >= 5 && i <= 17) {
+                        let ribLen = 16 + scale * 32;
+                        let ribCurve = 8 + scale * 16;
+
+                        const drawRib = (side) => {
+                            ctx.beginPath();
+                            ctx.moveTo(0, 0);
+                            ctx.quadraticCurveTo(-ribCurve, ribLen * 0.5 * side, -ribCurve * 1.5, ribLen * side);
+                            ctx.lineWidth = 4.5;
+                            ctx.strokeStyle = '#1a1815';
+                            ctx.stroke();
+                            ctx.lineWidth = 3;
+                            ctx.strokeStyle = '#605850';
+                            ctx.stroke();
+                            ctx.lineWidth = 1.5;
+                            ctx.strokeStyle = '#b0a8a0';
+                            ctx.stroke();
+                            ctx.lineWidth = 0.5;
+                            ctx.strokeStyle = '#e0dcd8';
+                            ctx.stroke();
+                        };
+                        drawRib(1);
+                        drawRib(-1);
+                    }
+
+                    ctx.restore();
+                }
+            }
+
+            // --- WINGS: strictly separated, left stays left, right stays right ---
+            drawWings() {
+                let sIdx = 4;
+                let s = this.segments[sIdx];
+                let bAngle = this.angle(sIdx);
+                let now = Date.now();
+                let flap = Math.sin(now / 220) * 0.25 + Math.sin(now / 140) * 0.06;
+
+                const drawWing = (side) => {
+                    // side = 1 means one side (positive Y in local coords)
+                    // side = -1 means opposite side (negative Y in local coords)
+                    // ALL points stay strictly on their side — no crossing Y=0
+
+                    ctx.save();
+                    ctx.translate(s.x, s.y);
+                    ctx.rotate(bAngle);
+
+                    // Flap rotation pushes wing outward on its own side
+                    ctx.rotate(flap * side);
+                    ctx.scale(1.8, 1.8);
+
+                    // Shoulder joint — offset to the side, NOT on the centerline
+                    let shoulderX = -5;
+                    let shoulderY = 6 * side;
+
+                    // Elbow — further out to the side
+                    let elbowX = -30;
+                    let elbowY = 40 * side;
+
+                    // Wing finger tips — ALL stay on the same side as `side`
+                    // Every Y value has the same sign as `side`
+                    let fingers = [
+                        { x: -110, y: 85 * side },   // longest outer finger
+                        { x: -120, y: 55 * side },   // mid-outer
+                        { x: -115, y: 30 * side },   // mid-inner
+                        { x: -90,  y: 15 * side },   // inner finger (closest to body, still on same side)
+                    ];
+
+                    // --- Membrane (translucent webbing) ---
+                    ctx.beginPath();
+                    ctx.moveTo(shoulderX, shoulderY);
+                    ctx.lineTo(elbowX, elbowY);
+
+                    // Trace outer edge along finger tips
+                    ctx.quadraticCurveTo(
+                        (elbowX + fingers[0].x) / 2, (elbowY + fingers[0].y) / 2 + 10 * side,
+                        fingers[0].x, fingers[0].y
+                    );
+                    ctx.lineTo(fingers[1].x, fingers[1].y);
+                    ctx.lineTo(fingers[2].x, fingers[2].y);
+                    ctx.lineTo(fingers[3].x, fingers[3].y);
+
+                    // Return along body back to shoulder
+                    ctx.quadraticCurveTo(-50, 8 * side, shoulderX, shoulderY);
+                    ctx.closePath();
+
+                    ctx.fillStyle = 'rgba(210, 205, 195, 0.06)';
+                    ctx.fill();
+                    ctx.strokeStyle = 'rgba(200, 195, 185, 0.1)';
+                    ctx.lineWidth = 0.3;
+                    ctx.stroke();
+
+                    // --- Wing bones ---
+                    const wingBone = (pathFn) => {
+                        ctx.lineWidth = 3;
+                        ctx.strokeStyle = '#2a2520';
+                        pathFn(); ctx.stroke();
+                        ctx.lineWidth = 1.5;
+                        ctx.strokeStyle = '#908880';
+                        pathFn(); ctx.stroke();
+                        ctx.lineWidth = 0.5;
+                        ctx.strokeStyle = '#ddd8d0';
+                        pathFn(); ctx.stroke();
+                    };
+
+                    // Humerus (shoulder to elbow)
+                    wingBone(() => {
+                        ctx.beginPath();
+                        ctx.moveTo(shoulderX, shoulderY);
+                        ctx.lineTo(elbowX, elbowY);
+                    });
+
+                    // Finger bones (elbow to each finger tip)
+                    for (let f of fingers) {
+                        wingBone(() => {
+                            ctx.beginPath();
+                            ctx.moveTo(elbowX, elbowY);
+                            ctx.quadraticCurveTo(
+                                (elbowX + f.x) / 2 - 5,
+                                (elbowY + f.y) / 2 + 5 * side,
+                                f.x, f.y
+                            );
+                        });
+                    }
+
+                    // Membrane internal veins (thin lines between fingers)
+                    ctx.strokeStyle = 'rgba(180, 170, 160, 0.08)';
+                    ctx.lineWidth = 0.3;
+                    for (let k = 0; k < fingers.length - 1; k++) {
+                        let f1 = fingers[k], f2 = fingers[k + 1];
+                        ctx.beginPath();
+                        ctx.moveTo(elbowX, elbowY);
+                        ctx.quadraticCurveTo(
+                            (f1.x + f2.x) / 2,
+                            (f1.y + f2.y) / 2,
+                            (f1.x + f2.x) / 2,
+                            (f1.y + f2.y) / 2
+                        );
+                        ctx.stroke();
+                    }
+
+                    // Joints
+                    ctx.fillStyle = '#b0a8a0';
+                    ctx.strokeStyle = '#555';
+                    ctx.lineWidth = 0.5;
+                    // Shoulder joint
+                    ctx.beginPath(); ctx.arc(shoulderX, shoulderY, 2.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                    // Elbow joint
+                    ctx.beginPath(); ctx.arc(elbowX, elbowY, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                    // Claw tips at finger ends
+                    for (let f of fingers) {
+                        let fa = Math.atan2(f.y - elbowY, f.x - elbowX);
+                        ctx.save();
+                        ctx.translate(f.x, f.y);
+                        ctx.rotate(fa);
+                        ctx.beginPath();
+                        ctx.moveTo(0, -1.5);
+                        ctx.lineTo(5, 0);
+                        ctx.lineTo(0, 1.5);
+                        ctx.closePath();
+                        ctx.fillStyle = '#e0dcd5';
+                        ctx.fill();
+                        ctx.restore();
+                    }
+
+                    ctx.restore();
+                };
+
+                drawWing(1);   // One side
+                drawWing(-1);  // Other side — mirror, stays on its own side
+            }
+
+            // --- SKULL: minimalist, clean, pleasant ---
+            drawSkull() {
+                let head = this.segments[0];
+                let ha = this.angle(0);
+
+                ctx.save();
+                ctx.translate(head.x, head.y);
+                ctx.rotate(ha);
+
+                // --- Clean elongated skull shape ---
+                ctx.beginPath();
+                ctx.moveTo(24, 0);       // snout tip (centered)
+                ctx.quadraticCurveTo(20, -5, 14, -7);    // upper snout curve
+                ctx.quadraticCurveTo(6, -9, 0, -9);      // brow ridge
+                ctx.lineTo(-8, -8);                       // cranium top
+                ctx.quadraticCurveTo(-14, -6, -14, 0);   // back of skull
+                ctx.quadraticCurveTo(-14, 6, -8, 8);     // cranium bottom
+                ctx.lineTo(0, 9);                         // brow ridge
+                ctx.quadraticCurveTo(6, 9, 14, 7);       // lower snout curve
+                ctx.quadraticCurveTo(20, 5, 24, 0);      // snout tip
+                ctx.closePath();
+
+                let sg = ctx.createLinearGradient(-14, -10, 10, 10);
+                sg.addColorStop(0, '#eae5dd');
+                sg.addColorStop(0.5, '#ddd8d0');
+                sg.addColorStop(1, '#c5bfb5');
+                ctx.fillStyle = sg;
+                ctx.fill();
+                ctx.strokeStyle = '#666';
+                ctx.lineWidth = 0.7;
+                ctx.stroke();
+
+                // Subtle cranial ridge line (center)
+                ctx.strokeStyle = 'rgba(120, 110, 100, 0.3)';
+                ctx.lineWidth = 0.5;
+                ctx.beginPath();
+                ctx.moveTo(20, 0);
+                ctx.lineTo(-12, 0);
+                ctx.stroke();
+
+                // --- Horns (elegant, swept back) ---
+                for (let side of [1, -1]) {
+                    ctx.beginPath();
+                    ctx.moveTo(-6, side * 7);
+                    ctx.quadraticCurveTo(-14, side * 14, -22, side * 18);
+                    ctx.quadraticCurveTo(-14, side * 12, -8, side * 7);
+                    ctx.closePath();
+
+                    let hg = ctx.createLinearGradient(-6, side * 7, -22, side * 18);
+                    hg.addColorStop(0, '#d5d0c8');
+                    hg.addColorStop(1, '#eee8e0');
+                    ctx.fillStyle = hg;
+                    ctx.fill();
+                    ctx.strokeStyle = '#888';
+                    ctx.lineWidth = 0.4;
+                    ctx.stroke();
+
+                    // Horn ridge line
+                    ctx.strokeStyle = '#aaa';
+                    ctx.lineWidth = 0.3;
+                    ctx.beginPath();
+                    ctx.moveTo(-7, side * 8);
+                    ctx.quadraticCurveTo(-14, side * 14, -20, side * 17);
+                    ctx.stroke();
+                }
+
+                // --- Nostrils (subtle) ---
+                ctx.fillStyle = '#333';
+                ctx.beginPath(); ctx.ellipse(19, -2, 1.5, 1, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(19, 2, 1.5, 1, 0, 0, Math.PI * 2); ctx.fill();
+
+                // --- Eye sockets ---
+                ctx.fillStyle = '#151210';
+                ctx.beginPath(); ctx.ellipse(8, -5, 3.5, 2.8, -0.1, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(8, 5, 3.5, 2.8, 0.1, 0, Math.PI * 2); ctx.fill();
+
+                // --- Glowing eyes (clean, subtle glow) ---
+                ctx.save();
+                ctx.shadowBlur = 8;
+                ctx.shadowColor = '#ff2200';
+
+                for (let side of [1, -1]) {
+                    // Outer glow
+                    ctx.fillStyle = '#bb1100';
+                    ctx.beginPath(); ctx.arc(8.5, side * 5, 1.8, 0, Math.PI * 2); ctx.fill();
+                    // Core
+                    ctx.fillStyle = '#ff3300';
+                    ctx.beginPath(); ctx.arc(9, side * 5, 1, 0, Math.PI * 2); ctx.fill();
+                    // Highlight dot
+                    ctx.fillStyle = '#ff9955';
+                    ctx.beginPath(); ctx.arc(9.2, side * 4.7, 0.35, 0, Math.PI * 2); ctx.fill();
+                }
+
+                ctx.shadowBlur = 0;
+                ctx.restore();
+
+                // --- Lower jaw (subtle, slightly open) ---
+                let jawOpen = 1 + Math.sin(Date.now() / 400) * 0.8;
+                ctx.beginPath();
+                ctx.moveTo(22, jawOpen);
+                ctx.quadraticCurveTo(14, 3.5 + jawOpen, 4, 4 + jawOpen);
+                ctx.quadraticCurveTo(-4, 3 + jawOpen, -8, jawOpen * 0.4);
+                ctx.quadraticCurveTo(-4, jawOpen * 0.2, 4, jawOpen * 0.3);
+                ctx.quadraticCurveTo(14, jawOpen * 0.5, 22, jawOpen);
+                ctx.closePath();
+                ctx.fillStyle = '#ccc5bb';
+                ctx.fill();
+                ctx.strokeStyle = '#888';
+                ctx.lineWidth = 0.4;
+                ctx.stroke();
+
+                // Small teeth (just a few subtle ones)
+                for (let t = 0; t < 4; t++) {
+                    let tx = 18 - t * 5;
+                    let ty = 2.5 + jawOpen * 0.4;
+                    let tLen = 2 + (t === 1 ? 1.5 : 0);
+                    ctx.beginPath();
+                    ctx.moveTo(tx - 1, ty);
+                    ctx.lineTo(tx, ty + tLen);
+                    ctx.lineTo(tx + 1, ty);
+                    ctx.closePath();
+                    ctx.fillStyle = '#f0ece5';
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        const myDragon = new BoneDragon();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            myDragon.update();
+            myDragon.draw();
+        }
+
+        window.addEventListener('resize', () => {
+            canvas.width = innerWidth;
+            canvas.height = innerHeight;
+        });
+
+        animate();
+    </script>
+</body>
+</html>
